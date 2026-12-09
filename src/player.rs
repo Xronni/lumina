@@ -449,9 +449,21 @@ impl MpvPlayer {
             set_opt("network-timeout", "20");
 
             // Audio
+            set_opt("audio-client-name", "Lumina");
             set_opt("volume-max", "150");
             set_opt("volume", &format!("{:.0}", initial_volume.clamp(0.0, 150.0)));
             set_opt("audio-pitch-correction", "yes");
+
+            // Subtitles (clean typography & auto-discovery)
+            set_opt("sub-auto", "fuzzy");
+            set_opt("sub-font", "Noto Sans");
+            set_opt("sub-font-size", "38");
+            set_opt("sub-border-size", "2.2");
+            set_opt("sub-shadow-offset", "1.5");
+            set_opt("sub-margin-y", "56");
+            set_opt("sub-color", "#F4F7FC");
+            set_opt("slang", "en,eng,ru,rus");
+            set_opt("sid", "no");
 
             // yt-dlp integration
             set_opt("ytdl", "yes");
@@ -615,6 +627,10 @@ impl MpvPlayer {
             Some(id) => self.set_property_string("sid", &id.to_string()),
             None => self.set_property_string("sid", "no"),
         }
+    }
+
+    pub fn add_subtitle_file(&mut self, path: &str) {
+        self.command_async(&["sub-add", path, "select"]);
     }
 
     /// Poll mpv events and refresh lightweight playback properties.
@@ -935,7 +951,11 @@ impl Drop for MpvPlayer {
 }
 
 fn build_ytdl_raw_options(cookies: BrowserCookieSource, sponsorblock: bool) -> String {
-    let mut parts = Vec::new();
+    let mut parts = vec![
+        "write-subs=".to_string(),
+        "write-auto-subs=".to_string(),
+        "sub-langs=en.*,ru.*".to_string(),
+    ];
     if let Some(browser) = cookies.cli_name() {
         parts.push(format!("cookies-from-browser={browser}"));
     }

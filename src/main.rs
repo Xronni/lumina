@@ -1,5 +1,6 @@
 mod app;
 mod icons;
+mod mpris;
 mod mpv_ffi;
 mod player;
 mod storage;

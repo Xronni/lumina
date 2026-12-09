@@ -11,6 +11,7 @@ use egui::{
 };
 
 use crate::icons::SvgIcon;
+use crate::mpris::{MprisCommand, MprisController, MprisSnapshot};
 use crate::player::MpvPlayer;
 use crate::storage::{AppStorage, BrowserCookieSource, Language, QualityPreset};
 use crate::theme::{
@@ -57,6 +58,7 @@ struct Toast {
 
 pub struct LuminaApp {
     player: MpvPlayer,
+    mpris: MprisController,
     storage: AppStorage,
     url_input: String,
     queue_input: String,
@@ -78,8 +80,8 @@ pub struct LuminaApp {
     // Click-outside dismissal tracking
     popup_rect: Option<Rect>,
     drawer_rect: Option<Rect>,
-    popup_opened_this_frame: bool,
-    drawer_opened_this_frame: bool,
+    popup_interacted_this_frame: bool,
+    drawer_interacted_this_frame: bool,
 
     // Pointer / HUD auto-hide
     last_pointer_pos: Option<Pos2>,
@@ -107,6 +109,7 @@ impl LuminaApp {
 
         let mut app = Self {
             player,
+            mpris: MprisController::start(),
             storage,
             url_input: String::new(),
             queue_input: String::new(),
@@ -124,8 +127,8 @@ impl LuminaApp {
             last_rendered_popup: ActivePopup::None,
             popup_rect: None,
             drawer_rect: None,
-            popup_opened_this_frame: false,
-            drawer_opened_this_frame: false,
+            popup_interacted_this_frame: false,
+            drawer_interacted_this_frame: false,
             last_pointer_pos: None,
             last_activity: Instant::now(),
             last_history_save: Instant::now(),
@@ -165,8 +168,8 @@ impl LuminaApp {
     fn set_popup(&mut self, next: ActivePopup) {
         if next != ActivePopup::None {
             self.last_rendered_popup = next;
-            self.popup_opened_this_frame = true;
         }
+        self.popup_interacted_this_frame = true;
         self.active_popup = next;
     }
 
@@ -183,9 +186,7 @@ impl LuminaApp {
             self.drawer_tab = t;
         }
         self.drawer_open = !self.drawer_open;
-        if self.drawer_open {
-            self.drawer_opened_this_frame = true;
-        }
+        self.drawer_interacted_this_frame = true;
     }
 
     fn play_url(&mut self, url: String, explicit_start: Option<f64>) {
@@ -366,7 +367,25 @@ impl LuminaApp {
                 .collect()
         });
         if let Some(first) = dropped.first() {
+            // If dropping a subtitle file while a video is loaded, attach it as a subtitle track
+            let is_sub = |p: &str| {
+                let l = p.to_lowercase();
+                l.ends_with(".srt")
+                    || l.ends_with(".ass")
+                    || l.ends_with(".ssa")
+                    || l.ends_with(".vtt")
+                    || l.ends_with(".sub")
+            };
+            if is_sub(first) && !self.player.state.is_idle {
+                self.player.add_subtitle_file(first);
+                self.player.refresh_tracks_and_chapters();
+                self.show_toast(self.t("Subtitles loaded", "Субтитры загружены"));
+                return;
+            }
             for extra in dropped.iter().skip(1) {
+                if is_sub(extra) {
+                    continue;
+                }
                 let (svc, _) = detect_service(extra);
                 self.queue.push_back(QueueItem {
                     url: extra.clone(),
@@ -488,6 +507,22 @@ impl LuminaApp {
             self.toggle_always_on_top(ctx);
         }
 
+        if ctx.input(|i| i.key_pressed(Key::C)) {
+            self.player.refresh_tracks_and_chapters();
+            let active_sub = self.player.state.sub_tracks.iter().any(|t| t.selected);
+            if active_sub {
+                self.player.set_sub_track(None);
+                self.show_toast(self.t("Subtitles: Off", "Субтитры: Выкл"));
+            } else if let Some(first) = self.player.state.sub_tracks.first() {
+                let id = first.id;
+                self.player.set_sub_track(Some(id));
+                self.show_toast(self.t("Subtitles: On", "Субтитры: Вкл"));
+            } else {
+                self.show_toast(self.t("No subtitles available", "Субтитры не найдены"));
+            }
+            self.player.refresh_tracks_and_chapters();
+        }
+
         if ctx.input(|i| i.key_pressed(Key::OpenBracket)) {
             let next = (self.player.state.speed - 0.25).max(0.25);
             self.player.set_speed(next);
@@ -504,20 +539,20 @@ impl LuminaApp {
     }
 
     fn handle_click_outside_dismiss(&mut self, ctx: &egui::Context) {
-        let press_pos = ctx.input(|i| {
-            if i.pointer.any_pressed() {
-                i.pointer.press_origin().or_else(|| i.pointer.interact_pos())
+        let release_pos = ctx.input(|i| {
+            if i.pointer.any_released() {
+                i.pointer.interact_pos().or_else(|| i.pointer.hover_pos())
             } else {
                 None
             }
         });
 
-        let Some(pos) = press_pos else {
+        let Some(pos) = release_pos else {
             return;
         };
 
         if self.active_popup != ActivePopup::None
-            && !self.popup_opened_this_frame
+            && !self.popup_interacted_this_frame
             && let Some(rect) = self.popup_rect
             && !rect.contains(pos)
         {
@@ -525,12 +560,79 @@ impl LuminaApp {
         }
 
         if self.drawer_open
-            && !self.drawer_opened_this_frame
+            && !self.drawer_interacted_this_frame
             && let Some(rect) = self.drawer_rect
             && !rect.contains(pos)
         {
             self.drawer_open = false;
         }
+    }
+
+    fn handle_mpris(&mut self) {
+        for cmd in self.mpris.poll_commands() {
+            match cmd {
+                MprisCommand::Play => {
+                    if !self.player.state.is_idle {
+                        self.player.set_paused(false);
+                        self.show_toast(self.t("Playing", "Воспроизведение"));
+                    }
+                }
+                MprisCommand::Pause => {
+                    if !self.player.state.is_idle {
+                        self.player.set_paused(true);
+                        self.show_toast(self.t("Paused", "Пауза"));
+                    }
+                }
+                MprisCommand::PlayPause => {
+                    if !self.player.state.is_idle {
+                        self.player.toggle_pause();
+                        self.show_toast(if self.player.state.is_paused {
+                            self.t("Paused", "Пауза")
+                        } else {
+                            self.t("Playing", "Воспроизведение")
+                        });
+                    }
+                }
+                MprisCommand::Stop => {
+                    self.save_current_progress();
+                    self.player.stop();
+                    self.show_home = true;
+                }
+                MprisCommand::Next => {
+                    if let Some(next) = self.queue.pop_front() {
+                        self.play_url(next.url, None);
+                    }
+                }
+                MprisCommand::Previous => {
+                    if !self.player.state.is_idle {
+                        self.player.seek_absolute(0.0);
+                    }
+                }
+                MprisCommand::Seek(delta) => {
+                    if !self.player.state.is_idle {
+                        self.player.seek_relative(delta);
+                    }
+                }
+                MprisCommand::SetPosition(pos) => {
+                    if !self.player.state.is_idle {
+                        self.player.seek_absolute(pos);
+                    }
+                }
+                MprisCommand::SetVolume(v) => {
+                    self.player.set_volume((v * 100.0).clamp(0.0, 150.0));
+                }
+            }
+        }
+
+        self.mpris.update(MprisSnapshot {
+            playing: !self.player.state.is_idle && !self.player.state.is_paused,
+            idle: self.player.state.is_idle,
+            title: self.player.state.media_title.clone(),
+            url: self.current_url.clone().unwrap_or_default(),
+            duration_secs: self.player.state.duration,
+            position_secs: self.player.state.time_pos,
+            volume: (self.player.state.volume / 100.0).clamp(0.0, 1.5),
+        });
     }
 
     fn update_pointer_activity(&mut self, ctx: &egui::Context) {
@@ -896,12 +998,13 @@ impl LuminaApp {
 
     fn render_video_view(&mut self, ctx: &egui::Context) {
         let inactive_secs = self.last_activity.elapsed().as_secs_f32();
+        let pointer_in_window = ctx.input(|i| i.pointer.hover_pos().is_some());
         let hud_wanted = self.player.state.is_paused
             || self.player.state.is_loading
             || self.player.state.is_buffering
             || self.drawer_open
             || self.active_popup != ActivePopup::None
-            || inactive_secs < 2.4;
+            || (pointer_in_window && inactive_secs < 2.4);
 
         let hud_raw = ctx.animate_bool_with_time(Id::new("hud_fade"), hud_wanted, 0.24);
         let hud_t = ease_out_cubic(hud_raw);
@@ -991,9 +1094,12 @@ impl LuminaApp {
                                 .inner_margin(Margin::symmetric(18, 11))
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
+                                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                                         ui.spinner();
                                         ui.add_space(6.0);
-                                        ui.label(RichText::new(msg).size(13.0).color(TEXT_PRIMARY));
+                                        ui.add(egui::Label::new(
+                                            RichText::new(msg).size(13.0).color(TEXT_PRIMARY),
+                                        ).extend());
                                     });
                                 });
                         });
@@ -1297,14 +1403,19 @@ impl LuminaApp {
                                     self.toggle_always_on_top(ctx);
                                 }
 
-                                let has_tracks = self.player.state.audio_tracks.len() > 1
-                                    || !self.player.state.sub_tracks.is_empty();
-                                if has_tracks {
-                                    let active = self.active_popup == ActivePopup::Tracks;
-                                    let tr_lbl = self.t("CC / Audio", "CC / Аудио");
-                                    if pill_button(ui, tr_lbl, active, t).clicked() {
-                                        self.toggle_popup(ActivePopup::Tracks);
-                                    }
+                                // Always show CC / Subtitles & Audio tracks button
+                                let sub_enabled =
+                                    self.player.state.sub_tracks.iter().any(|tr| tr.selected);
+                                let tr_active =
+                                    self.active_popup == ActivePopup::Tracks || sub_enabled;
+                                let tr_lbl = if self.player.state.audio_tracks.len() > 1 {
+                                    self.t("CC / Audio", "CC / Аудио")
+                                } else {
+                                    "CC"
+                                };
+                                if pill_button(ui, tr_lbl, tr_active, t).clicked() {
+                                    self.player.refresh_tracks_and_chapters();
+                                    self.toggle_popup(ActivePopup::Tracks);
                                 }
 
                                 let q_label = if self.player.state.video_height > 0 {
@@ -1446,15 +1557,29 @@ impl LuminaApp {
                                 }
                             }
 
-                            if !self.player.state.sub_tracks.is_empty() {
-                                ui.add_space(8.0);
+                            ui.add_space(if self.player.state.audio_tracks.is_empty() {
+                                0.0
+                            } else {
+                                8.0
+                            });
+                            ui.label(
+                                RichText::new(self.t("Subtitles", "Субтитры"))
+                                    .size(12.0)
+                                    .color(with_alpha(TEXT_SECONDARY, (255.0 * popup_t) as u8)),
+                            );
+                            ui.add_space(4.0);
+                            if self.player.state.sub_tracks.is_empty() {
                                 ui.label(
-                                    RichText::new(self.t("Subtitles", "Субтитры"))
-                                        .size(12.0)
-                                        .color(with_alpha(TEXT_SECONDARY, (255.0 * popup_t) as u8)),
+                                    RichText::new(self.t(
+                                        "No subtitles in stream — drop an .srt / .vtt file onto the window",
+                                        "В потоке нет субтитров — перетащите файл .srt / .vtt в окно",
+                                    ))
+                                    .size(11.5)
+                                    .color(with_alpha(TEXT_MUTED, (255.0 * popup_t) as u8)),
                                 );
-                                ui.add_space(4.0);
-                                let any_sel = self.player.state.sub_tracks.iter().any(|t| t.selected);
+                            } else {
+                                let any_sel =
+                                    self.player.state.sub_tracks.iter().any(|t| t.selected);
                                 if menu_row(
                                     ui,
                                     self.t("Off", "Выключены"),
@@ -1925,16 +2050,20 @@ impl LuminaApp {
             .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 72.0 + slide_y))
             .interactable(false)
             .show(ctx, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 Frame::NONE
                     .fill(with_alpha(Color32::from_rgb(10, 13, 20), (232.0 * alpha) as u8))
                     .stroke(Stroke::new(1.0_f32, with_alpha(ACCENT_SOFT, (40.0 * alpha) as u8)))
                     .corner_radius(CornerRadius::same(12))
                     .inner_margin(Margin::symmetric(14, 7))
                     .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(text)
-                                .size(13.0)
-                                .color(with_alpha(TEXT_PRIMARY, (250.0 * alpha) as u8)),
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text)
+                                    .size(13.0)
+                                    .color(with_alpha(TEXT_PRIMARY, (250.0 * alpha) as u8)),
+                            )
+                            .extend(),
                         );
                     });
             });
@@ -1944,12 +2073,13 @@ impl LuminaApp {
 
 impl eframe::App for LuminaApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.popup_opened_this_frame = false;
-        self.drawer_opened_this_frame = false;
+        self.popup_interacted_this_frame = false;
+        self.drawer_interacted_this_frame = false;
 
         self.update_pointer_activity(ctx);
         self.handle_shortcuts(ctx);
         self.poll_pending_resolve();
+        self.handle_mpris();
 
         if let Some(skip_msg) = self.player.poll(self.storage.config.sponsorblock) {
             self.show_toast(skip_msg);
