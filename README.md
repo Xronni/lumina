@@ -36,6 +36,8 @@
 * 🕒 **Watch History & Queue:** Automatically remembers playback position to resume where you left off, plus a slide-over Queue drawer with automatic advance.
 * 🌍 **Bilingual UI:** English (default) and Russian (`English / Русский`) switchable live in Settings.
 * 🍪 **Browser Cookies Support:** Optional `--cookies-from-browser` (`Firefox`, `Chrome`, `Chromium`, `Brave`, `Edge`) for age-restricted or private videos.
+* 🎛️ **System Media Controls (MPRIS2):** Integrates with Linux desktop media widgets (`org.mpris.MediaPlayer2.lumina`), PulseAudio/PipeWire mixer naming, and hardware Play/Pause/Next/Prev keyboard keys.
+* 💬 **Web & Local Subtitles:** Auto-fetches YouTube/web subtitles (`en`, `ru`), lets you toggle/switch tracks via `CC` (or `C`), and supports drag & drop for local `.srt` / `.ass` / `.vtt` files.
 
 ---
 
@@ -58,10 +60,10 @@
   ```
 
 #### Option A: Prebuilt Release Archive — Recommended
-Download `lumina-v0.1.0-linux-x86_64.tar.gz` from the [Releases page](https://github.com/Xronni/lumina/releases/latest), extract, and run:
+Download `lumina-v0.1.1-linux-x86_64.tar.gz` from the [Releases page](https://github.com/Xronni/lumina/releases/latest), extract, and run:
 ```bash
-tar -xzf lumina-v0.1.0-linux-x86_64.tar.gz
-cd lumina-v0.1.0-linux-x86_64
+tar -xzf lumina-v0.1.1-linux-x86_64.tar.gz
+cd lumina-v0.1.1-linux-x86_64
 ./install.sh
 ```
 
@@ -95,6 +97,7 @@ cd lumina
 | `←` / `→` | Seek ±5s (`Shift` or `J` / `L` for ±10s) |
 | `↑` / `↓` / **Scroll Wheel** | Adjust volume ±5% (boost up to 150%) |
 | `M` | Mute / Unmute |
+| `C` | Toggle Subtitles On / Off |
 | `F` / **Double-click** | Toggle Fullscreen |
 | `P` | Toggle Always-on-Top (PiP mode) |
 | `I` | Toggle Stream Stats overlay (resolution, FPS, codecs, HW/SW decode) |
@@ -115,6 +118,8 @@ cd lumina
 * 🕒 **История и очередь:** сохранение позиции просмотра с автоматическим продолжением и выезжающая панель очереди.
 * 🌍 **Два языка интерфейса:** английский (по умолчанию) и русский — переключаются мгновенно в настройках.
 * 🍪 **Cookies браузера:** опциональная передача cookies из `Firefox`, `Chrome`, `Chromium`, `Brave`, `Edge` для закрытых или 18+ видео.
+* 🎛️ **Системные медиа-контролы (MPRIS2):** отображается в системном виджете медиапотоков (`org.mpris.MediaPlayer2.lumina`) и аудиомикшере как `Lumina`, поддерживает аппаратные медиаклавиши клавиатуры.
+* 💬 **Веб- и локальные субтитры:** автоподгрузка субтитров YouTube (`en`, `ru`), меню `CC` (и хоткей `C`), а также Drag & Drop локальных `.srt` / `.ass` / `.vtt` прямо в окно.
 
 ---
 
@@ -131,10 +136,10 @@ sudo pacman -S mpv ffmpeg yt-dlp
 ```
 
 #### Вариант А: Готовый релизный архив
-Скачай `lumina-v0.1.0-linux-x86_64.tar.gz` со страницы [Releases](https://github.com/Xronni/lumina/releases/latest), распакуй и установи:
+Скачай `lumina-v0.1.1-linux-x86_64.tar.gz` со страницы [Releases](https://github.com/Xronni/lumina/releases/latest), распакуй и установи:
 ```bash
-tar -xzf lumina-v0.1.0-linux-x86_64.tar.gz
-cd lumina-v0.1.0-linux-x86_64
+tar -xzf lumina-v0.1.1-linux-x86_64.tar.gz
+cd lumina-v0.1.1-linux-x86_64
 ./install.sh
 ```
 
