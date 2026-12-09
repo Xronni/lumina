@@ -1,0 +1,22 @@
+[package]
+name = "lumina"
+version = "0.1.0"
+edition = "2024"
+description = "Minimalist, ultra-lightweight Rust video player powered by libmpv + yt-dlp"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+egui = "0.31"
+egui_extras = { version = "0.31", features = ["svg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "2"
+arboard = "3"
+dirs = "6"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
