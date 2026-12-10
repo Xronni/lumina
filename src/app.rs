@@ -20,8 +20,8 @@ use crate::theme::{
     ease_out_cubic, lerp_color, svg_icon_button, toggle_switch_row, volume_slider, with_alpha,
 };
 use crate::ytdlp::{
-    ResolvedStream, detect_service, find_yt_dlp, format_time, is_ok_ru, resolve_ok_ru,
-    sanitize_input_url,
+    ResolvedStream, clean_display_text, detect_service, find_yt_dlp, format_time, is_ok_ru,
+    resolve_ok_ru, sanitize_input_url,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -733,9 +733,10 @@ impl LuminaApp {
                                 } else {
                                     0.0
                                 };
+                                let clean_title = clean_display_text(&entry.title);
                                 let row = sidebar_history_row(
                                     ui,
-                                    &entry.title,
+                                    &clean_title,
                                     &dur_hint,
                                     progress,
                                     sidebar_t,
@@ -746,7 +747,7 @@ impl LuminaApp {
                                 if row.secondary_clicked() {
                                     to_remove = Some(entry.url.clone());
                                 }
-                                row.on_hover_text(format!("{}\n{} · {}", entry.title, svc, rmb_hint));
+                                row.on_hover_text(format!("{}\n{} · {}", clean_title, svc, rmb_hint));
                             }
                         }
                     });
@@ -1165,11 +1166,13 @@ impl LuminaApp {
                                         });
                                 }
 
-                                let raw_title = if !self.player.state.media_title.is_empty() {
-                                    self.player.state.media_title.clone()
-                                } else {
-                                    self.current_url.clone().unwrap_or_default()
-                                };
+                                let raw_title = clean_display_text(
+                                    if !self.player.state.media_title.is_empty() {
+                                        &self.player.state.media_title
+                                    } else {
+                                        self.current_url.as_deref().unwrap_or("")
+                                    },
+                                );
                                 let max_chars =
                                     ((screen.width() - 420.0) / 8.5).clamp(18.0, 68.0) as usize;
                                 let title: String = if raw_title.chars().count() > max_chars {
@@ -1955,9 +1958,10 @@ impl LuminaApp {
                                         } else {
                                             0.0
                                         };
+                                        let clean_title = clean_display_text(&entry.title);
                                         if sidebar_history_row(
                                             ui,
-                                            &entry.title,
+                                            &clean_title,
                                             &dur_hint,
                                             prog,
                                             drawer_t,

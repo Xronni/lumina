@@ -26,6 +26,7 @@ pub const DANGER: Color32 = Color32::from_rgb(248, 113, 113);
 pub const SUCCESS: Color32 = Color32::from_rgb(52, 211, 153);
 
 static GOOGLE_SANS_FLEX: &[u8] = include_bytes!("../assets/fonts/GoogleSansFlex.ttf");
+static NOTO_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoEmoji.ttf");
 
 /// Install SVG image loaders and configure Google Sans Flex + Cyrillic fallback + Antigravity visuals.
 pub fn configure_fonts_and_style(ctx: &egui::Context) {
@@ -38,11 +39,17 @@ pub fn configure_fonts_and_style(ctx: &egui::Context) {
         "google_sans_flex".into(),
         FontData::from_static(GOOGLE_SANS_FLEX).into(),
     );
+    // Full vector emoji font (monochrome outlines, renders cleanly in egui/ab_glyph)
+    fonts.font_data.insert(
+        "noto_emoji_full".into(),
+        FontData::from_static(NOTO_EMOJI).into(),
+    );
 
     let prop = fonts.families.entry(FontFamily::Proportional).or_default();
     prop.insert(0, "google_sans_flex".into());
 
     // Clean Cyrillic fallback for any glyphs outside Google Sans Flex variable subset
+    let mut insert_idx = 1;
     let cyrillic_fallbacks = [
         "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
         "/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf",
@@ -53,8 +60,31 @@ pub fn configure_fonts_and_style(ctx: &egui::Context) {
             fonts
                 .font_data
                 .insert("lumina_cyrillic".into(), FontData::from_owned(bytes).into());
-            prop.insert(1, "lumina_cyrillic".into());
+            prop.insert(insert_idx, "lumina_cyrillic".into());
+            insert_idx += 1;
             break;
+        }
+    }
+
+    // Vector emoji fallback (replaces hollow □ tofu boxes in YouTube/web titles)
+    prop.insert(insert_idx, "noto_emoji_full".into());
+    insert_idx += 1;
+
+    // Optional system symbol fonts for dingbats / geometric symbols
+    for (idx, path) in [
+        "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
+    ]
+    .iter()
+    .enumerate()
+    {
+        if let Ok(bytes) = std::fs::read(path) {
+            let key = format!("lumina_symbols_{idx}");
+            fonts
+                .font_data
+                .insert(key.clone(), FontData::from_owned(bytes).into());
+            prop.insert(insert_idx, key);
+            insert_idx += 1;
         }
     }
 

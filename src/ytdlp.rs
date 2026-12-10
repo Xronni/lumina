@@ -208,6 +208,26 @@ pub fn sanitize_input_url(raw: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
+/// Strip non-rendering emoji variation selectors, ZWJ joiners, and skin-tone modifiers
+/// that single-glyph font rasterizers cannot combine (preventing stray hollow squares).
+pub fn clean_display_text(s: &str) -> String {
+    s.chars()
+        .filter(|&c| {
+            !matches!(
+                c,
+                '\u{FE0E}'
+                    | '\u{FE0F}'
+                    | '\u{200D}'
+                    | '\u{20E3}'
+                    | '\u{1F3FB}'..='\u{1F3FF}'
+                    | '\u{E0020}'..='\u{E007F}'
+            )
+        })
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
 /// Format seconds into `MM:SS` or `H:MM:SS`.
 pub fn format_time(seconds: f64) -> String {
     if !seconds.is_finite() || seconds < 0.0 {
