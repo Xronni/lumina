@@ -410,6 +410,7 @@ impl MpvPlayer {
         cookies: BrowserCookieSource,
         sponsorblock: bool,
         hwdec: bool,
+        low_vram: bool,
         initial_volume: f64,
     ) -> Result<Self, String> {
         unsafe {
@@ -427,25 +428,43 @@ impl MpvPlayer {
                 mpv_set_option_string(handle, ck.as_ptr(), cv.as_ptr());
             };
 
-            // Core video output & quality tuning (crisp image + low VRAM)
+            // Core video output & quality/VRAM tuning
+            let use_hwdec = hwdec && !low_vram;
             set_opt("vo", "libmpv");
-            set_opt("hwdec", if hwdec { "auto-safe" } else { "no" });
-            set_opt("scale", "spline36");
-            set_opt("dscale", "mitchell");
-            set_opt("cscale", "spline36");
-            set_opt("correct-downscaling", "yes");
-            set_opt("linear-downscaling", "yes");
-            set_opt("sigmoid-upscaling", "yes");
-            set_opt("dither-depth", "auto");
+            set_opt("hwdec", if use_hwdec { "auto-safe" } else { "no" });
+            if low_vram {
+                // Lightweight GPU pipeline: no extra intermediate FBO passes
+                set_opt("scale", "bilinear");
+                set_opt("dscale", "bilinear");
+                set_opt("cscale", "bilinear");
+                set_opt("correct-downscaling", "no");
+                set_opt("linear-downscaling", "no");
+                set_opt("sigmoid-upscaling", "no");
+                set_opt("dither-depth", "no");
+            } else {
+                set_opt("scale", "spline36");
+                set_opt("dscale", "mitchell");
+                set_opt("cscale", "spline36");
+                set_opt("correct-downscaling", "yes");
+                set_opt("linear-downscaling", "yes");
+                set_opt("sigmoid-upscaling", "yes");
+                set_opt("dither-depth", "auto");
+            }
             set_opt("keep-open", "yes");
             set_opt("idle", "yes");
             set_opt("osd-level", "0");
 
             // Network & cache tuning
             set_opt("cache", "yes");
-            set_opt("demuxer-max-bytes", "80MiB");
-            set_opt("demuxer-max-back-bytes", "30MiB");
-            set_opt("demuxer-readahead-secs", "25");
+            if low_vram {
+                set_opt("demuxer-max-bytes", "30MiB");
+                set_opt("demuxer-max-back-bytes", "10MiB");
+                set_opt("demuxer-readahead-secs", "12");
+            } else {
+                set_opt("demuxer-max-bytes", "80MiB");
+                set_opt("demuxer-max-back-bytes", "30MiB");
+                set_opt("demuxer-readahead-secs", "25");
+            }
             set_opt("network-timeout", "20");
 
             // Audio
@@ -514,8 +533,30 @@ impl MpvPlayer {
         self.set_property_string("ytdl-raw-options", &raw_opts);
     }
 
-    pub fn set_hwdec(&self, enabled: bool) {
-        self.set_property_string("hwdec", if enabled { "auto-safe" } else { "no" });
+    pub fn apply_performance_mode(&self, hwdec: bool, low_vram: bool) {
+        let use_hwdec = hwdec && !low_vram;
+        self.set_property_string("hwdec", if use_hwdec { "auto-safe" } else { "no" });
+        if low_vram {
+            self.set_property_string("scale", "bilinear");
+            self.set_property_string("dscale", "bilinear");
+            self.set_property_string("cscale", "bilinear");
+            self.set_property_string("correct-downscaling", "no");
+            self.set_property_string("linear-downscaling", "no");
+            self.set_property_string("sigmoid-upscaling", "no");
+            self.set_property_string("dither-depth", "no");
+            self.set_property_string("demuxer-max-bytes", "30MiB");
+            self.set_property_string("demuxer-max-back-bytes", "10MiB");
+        } else {
+            self.set_property_string("scale", "spline36");
+            self.set_property_string("dscale", "mitchell");
+            self.set_property_string("cscale", "spline36");
+            self.set_property_string("correct-downscaling", "yes");
+            self.set_property_string("linear-downscaling", "yes");
+            self.set_property_string("sigmoid-upscaling", "yes");
+            self.set_property_string("dither-depth", "auto");
+            self.set_property_string("demuxer-max-bytes", "80MiB");
+            self.set_property_string("demuxer-max-back-bytes", "30MiB");
+        }
     }
 
     pub fn load_url(

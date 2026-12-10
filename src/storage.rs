@@ -123,6 +123,10 @@ impl BrowserCookieSource {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
@@ -131,6 +135,8 @@ pub struct AppConfig {
     pub cookies: BrowserCookieSource,
     pub sponsorblock: bool,
     pub hwdec: bool,
+    #[serde(default = "default_true")]
+    pub low_vram: bool,
     pub volume: f64,
     pub resume_playback: bool,
 }
@@ -143,6 +149,7 @@ impl Default for AppConfig {
             cookies: BrowserCookieSource::None,
             sponsorblock: true,
             hwdec: true,
+            low_vram: true,
             volume: 100.0,
             resume_playback: true,
         }

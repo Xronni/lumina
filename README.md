@@ -27,7 +27,8 @@
 ## 🇺🇸 English Version
 
 ### ✨ Key Features
-* ⚡ **Zero Browser Overhead:** Direct zero-copy OpenGL FBO rendering via `libmpv` Render API with GPU hardware decoding (`hwdec=auto-safe`) and high-quality scaling (`spline36` / `mitchell`). Uses ~80–150 MB RAM instead of gigabytes.
+* ⚡ **Ultra-Low VRAM Mode (~194 MiB):** Direct zero-copy OpenGL FBO rendering via `libmpv` Render API with a lightweight Low-VRAM mode enabled by default (trimmed 30 MB cache, lightweight scaling, optional GPU `hwdec` toggle in Settings for 4K60).
+* ⏩ **YouTube-Style Hold-to-2×:** Press and hold the left mouse button anywhere on the video to smoothly accelerate to `2×` speed; release to return to normal speed.
 * 🌐 **Universal Service Support:** Paste any link from YouTube, OK.ru, VK Video, Twitch, Rutube, Vimeo, Dzen, TikTok, Bilibili, or drag & drop local video files. Includes a fast **native Rust extractor for OK.ru** supporting up to 4K (`ultra`).
 * 🛡️ **Ad-Free + SponsorBlock:** Direct media streams bypass web player ads completely, while built-in **SponsorBlock** marks sponsored segments in amber on the timeline and automatically skips them.
 * 📋 **Instant `Ctrl+V` Workflow:** Press `Ctrl+V` anywhere in the window to immediately resolve and play a link from your clipboard.
@@ -60,10 +61,10 @@
   ```
 
 #### Option A: Prebuilt Release Archive — Recommended
-Download `lumina-v1.1.2-linux-x86_64.tar.gz` from the [Releases page](https://github.com/Xronni/lumina/releases/latest), extract, and run:
+Download `lumina-v1.2.0-linux-x86_64.tar.gz` from the [Releases page](https://github.com/Xronni/lumina/releases/latest), extract, and run:
 ```bash
-tar -xzf lumina-v1.1.2-linux-x86_64.tar.gz
-cd lumina-v1.1.2-linux-x86_64
+tar -xzf lumina-v1.2.0-linux-x86_64.tar.gz
+cd lumina-v1.2.0-linux-x86_64
 ./install.sh
 ```
 
@@ -94,6 +95,7 @@ cd lumina
 | `Ctrl+V` | Paste URL from clipboard and play immediately |
 | **Drag & Drop** | Drop a URL or local video file(s) onto the window |
 | `Space` / `K` / **Click** | Play / Pause |
+| **Hold Left Click** | Temporary `2×` playback speed (release to restore) |
 | `←` / `→` | Seek ±5s (`Shift` or `J` / `L` for ±10s) |
 | `↑` / `↓` / **Scroll Wheel** | Adjust volume ±5% (boost up to 150%) |
 | `M` | Mute / Unmute |
@@ -109,7 +111,8 @@ cd lumina
 ## 🇷🇺 Русская версия
 
 ### ✨ Основные возможности
-* ⚡ **Никакого оверхеда браузера:** прямой zero-copy рендер через `libmpv` OpenGL Render API с аппаратным декодированием на GPU (`hwdec=auto-safe`) и качественным скейлингом (`spline36` / `mitchell`). Потребляет ~80–150 МБ RAM вместо гигабайтов.
+* ⚡ **Режим экономии VRAM (~194 MiB):** прямой zero-copy рендер через `libmpv` OpenGL Render API с включённым по умолчанию режимом Low VRAM (кэш 30 МБ, лёгкий скейлинг; в настройках можно переключить на GPU `hwdec` для 4K60).
+* ⏩ **Ускорение `2×` по зажатию ЛКМ:** зажми левую кнопку мыши на видео — скорость плавно ускоряется до `2×` как в YouTube; при отпускании возвращается обратно.
 * 🌐 **Поддержка любых сервисов:** YouTube, OK.ru, VK Video, Twitch, Rutube, Vimeo, Дзен, TikTok, Bilibili и локальные файлы. Встроен быстрый **нативный Rust-экстрактор для OK.ru** с поддержкой качества вплоть до 4K (`ultra`).
 * 🛡️ **Без рекламы + SponsorBlock:** прямые потоки полностью обходят рекламу веб-плееров, а встроенный **SponsorBlock** отмечает рекламные интеграции на таймлайне и автоматически их пропускает.
 * 📋 **Мгновенный запуск по `Ctrl+V`:** просто скопируй ссылку и нажми `Ctrl+V` в любом месте окна.
@@ -136,10 +139,10 @@ sudo pacman -S mpv ffmpeg yt-dlp
 ```
 
 #### Вариант А: Готовый релизный архив
-Скачай `lumina-v1.1.2-linux-x86_64.tar.gz` со страницы [Releases](https://github.com/Xronni/lumina/releases/latest), распакуй и установи:
+Скачай `lumina-v1.2.0-linux-x86_64.tar.gz` со страницы [Releases](https://github.com/Xronni/lumina/releases/latest), распакуй и установи:
 ```bash
-tar -xzf lumina-v1.1.2-linux-x86_64.tar.gz
-cd lumina-v1.1.2-linux-x86_64
+tar -xzf lumina-v1.2.0-linux-x86_64.tar.gz
+cd lumina-v1.2.0-linux-x86_64
 ./install.sh
 ```
 

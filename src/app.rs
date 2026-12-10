@@ -83,10 +83,14 @@ pub struct LuminaApp {
     popup_interacted_this_frame: bool,
     drawer_interacted_this_frame: bool,
 
-    // Pointer / HUD auto-hide
+    // Pointer / HUD auto-hide & hold-to-2x
     last_pointer_pos: Option<Pos2>,
     last_activity: Instant,
     last_history_save: Instant,
+    video_press_started: Option<Instant>,
+    hold_2x_active: bool,
+    pre_hold_speed: f64,
+    suppress_next_video_click: bool,
     toast: Option<Toast>,
 }
 
@@ -103,6 +107,7 @@ impl LuminaApp {
             storage.config.cookies,
             storage.config.sponsorblock,
             storage.config.hwdec,
+            storage.config.low_vram,
             storage.config.volume,
         )
         .expect("Failed to initialize libmpv");
@@ -132,6 +137,10 @@ impl LuminaApp {
             last_pointer_pos: None,
             last_activity: Instant::now(),
             last_history_save: Instant::now(),
+            video_press_started: None,
+            hold_2x_active: false,
+            pre_hold_speed: 1.0,
+            suppress_next_video_click: false,
             toast: None,
         };
 
@@ -806,9 +815,13 @@ impl LuminaApp {
                             ui.label(RichText::new("Lumina").size(26.0).color(TEXT_PRIMARY));
                             ui.add_space(4.0);
                             ui.label(
-                                RichText::new(self.t(
-                                    "YouTube · OK.ru · VK · Twitch · Rutube · Local files",
-                                    "YouTube · OK.ru · VK · Twitch · Rutube · Локальные файлы",
+                                RichText::new(format!(
+                                    "v{}  ·  {}",
+                                    env!("CARGO_PKG_VERSION"),
+                                    self.t(
+                                        "YouTube · OK.ru · VK · Twitch · Rutube · Local files",
+                                        "YouTube · OK.ru · VK · Twitch · Rutube · Локальные файлы",
+                                    )
                                 ))
                                 .size(12.5)
                                 .color(TEXT_MUTED),
@@ -1018,7 +1031,7 @@ impl LuminaApp {
             .frame(Frame::NONE.fill(Color32::BLACK))
             .show(ctx, |ui| {
                 let full_rect = ui.max_rect();
-                let resp = ui.allocate_rect(full_rect, Sense::click());
+                let resp = ui.allocate_rect(full_rect, Sense::click_and_drag());
 
                 let renderer = Arc::clone(&self.player.renderer);
                 let egui_ctx = ctx.clone();
@@ -1040,10 +1053,43 @@ impl LuminaApp {
                     callback: Arc::new(cb),
                 });
 
+                // YouTube-style hold-to-2x speed when holding primary mouse button on video.
+                // Once engaged, stay in 2x strictly until the physical primary button is released
+                // (so slight cursor tremor or HUD fade never interrupts a long hold).
+                let primary_down = ctx.input(|i| i.pointer.primary_down());
+
+                if self.hold_2x_active {
+                    if !primary_down {
+                        self.hold_2x_active = false;
+                        self.video_press_started = None;
+                        self.player.set_speed(self.pre_hold_speed);
+                    }
+                } else if resp.is_pointer_button_down_on()
+                    && primary_down
+                    && !self.player.state.is_paused
+                    && self.active_popup == ActivePopup::None
+                    && !self.drawer_open
+                {
+                    let started = *self.video_press_started.get_or_insert_with(Instant::now);
+                    if started.elapsed() >= Duration::from_millis(240) {
+                        self.hold_2x_active = true;
+                        self.pre_hold_speed = self.player.state.speed;
+                        self.player.set_speed(2.0);
+                        self.suppress_next_video_click = true;
+                    } else {
+                        ctx.request_repaint_after(Duration::from_millis(20));
+                    }
+                } else if !primary_down {
+                    self.video_press_started = None;
+                }
+
                 if resp.double_clicked() {
+                    self.suppress_next_video_click = false;
                     self.toggle_fullscreen(ctx);
                 } else if resp.clicked() {
-                    if self.active_popup != ActivePopup::None {
+                    if self.suppress_next_video_click {
+                        self.suppress_next_video_click = false;
+                    } else if self.active_popup != ActivePopup::None {
                         self.set_popup(ActivePopup::None);
                     } else if self.drawer_open {
                         self.drawer_open = false;
@@ -1056,6 +1102,44 @@ impl LuminaApp {
                             self.t("Playing", "Воспроизведение")
                         });
                     }
+                }
+
+                // Floating "2×" pill while holding mouse button on video
+                let hold_t = ease_out_cubic(ctx.animate_bool_with_time(
+                    Id::new("hold_2x_pill"),
+                    self.hold_2x_active,
+                    0.14,
+                ));
+                if hold_t > 0.02 {
+                    let pill_text = self.t("2× Speed", "2× Скорость");
+                    Area::new(Id::new("hold_2x_overlay"))
+                        .order(Order::Tooltip)
+                        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 24.0 - 8.0 * (1.0 - hold_t)))
+                        .interactable(false)
+                        .show(ctx, |ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            Frame::NONE
+                                .fill(with_alpha(
+                                    Color32::from_rgb(10, 13, 20),
+                                    (232.0 * hold_t) as u8,
+                                ))
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    with_alpha(ACCENT, (130.0 * hold_t) as u8),
+                                ))
+                                .corner_radius(CornerRadius::same(14))
+                                .inner_margin(Margin::symmetric(14, 6))
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(pill_text).size(13.0).color(
+                                                with_alpha(ACCENT_SOFT, (255.0 * hold_t) as u8),
+                                            ),
+                                        )
+                                        .extend(),
+                                    );
+                                });
+                        });
                 }
 
                 if resp.hovered() {
@@ -1654,18 +1738,39 @@ impl LuminaApp {
                                 });
                                 ui.add_space(10.0);
 
-                                // Sleek animated toggle switches (replacing pale checkboxes!)
+                                // Sleek animated toggle switches
+                                let low_vram_lbl = self.t(
+                                    "Low VRAM mode (CPU + 30MB cache)",
+                                    "Экономия VRAM (CPU + кэш 30МБ)",
+                                );
+                                if toggle_switch_row(
+                                    ui,
+                                    low_vram_lbl,
+                                    &mut self.storage.config.low_vram,
+                                    popup_t,
+                                ) {
+                                    self.player.apply_performance_mode(
+                                        self.storage.config.hwdec,
+                                        self.storage.config.low_vram,
+                                    );
+                                    self.storage.save();
+                                }
+
                                 let hw_lbl = self.t(
                                     "Hardware decoding (GPU)",
                                     "Аппаратное декодирование (GPU)",
                                 );
-                                if toggle_switch_row(
-                                    ui,
-                                    hw_lbl,
-                                    &mut self.storage.config.hwdec,
-                                    popup_t,
-                                ) {
-                                    self.player.set_hwdec(self.storage.config.hwdec);
+                                let mut gpu_active =
+                                    self.storage.config.hwdec && !self.storage.config.low_vram;
+                                if toggle_switch_row(ui, hw_lbl, &mut gpu_active, popup_t) {
+                                    self.storage.config.hwdec = gpu_active;
+                                    if gpu_active {
+                                        self.storage.config.low_vram = false;
+                                    }
+                                    self.player.apply_performance_mode(
+                                        self.storage.config.hwdec,
+                                        self.storage.config.low_vram,
+                                    );
                                     self.storage.save();
                                 }
 
@@ -1755,10 +1860,13 @@ impl LuminaApp {
                                     .ytdl_path()
                                     .unwrap_or(self.t("not found", "не найден"));
                                 ui.label(
-                                    RichText::new(format!("yt-dlp: {ytdl_info}"))
-                                        .size(10.5)
-                                        .monospace()
-                                        .color(with_alpha(TEXT_MUTED, (255.0 * popup_t) as u8)),
+                                    RichText::new(format!(
+                                        "Lumina v{}  ·  yt-dlp: {ytdl_info}",
+                                        env!("CARGO_PKG_VERSION")
+                                    ))
+                                    .size(10.5)
+                                    .monospace()
+                                    .color(with_alpha(TEXT_MUTED, (255.0 * popup_t) as u8)),
                                 );
                             });
                         }),
