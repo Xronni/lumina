@@ -602,18 +602,14 @@ impl MpvPlayer {
         self.set_paused(false);
     }
 
-    #[allow(dead_code)]
     pub fn stop(&mut self) {
         self.command_async(&["stop"]);
-        self.state.is_idle = true;
-        self.state.is_loading = false;
-        self.state.is_buffering = false;
-        self.state.time_pos = 0.0;
-        self.state.duration = 0.0;
-        self.state.cache_end = 0.0;
-        self.state.chapters.clear();
-        self.state.audio_tracks.clear();
-        self.state.sub_tracks.clear();
+        self.state = PlaybackState {
+            volume: self.state.volume,
+            muted: self.state.muted,
+            speed: self.state.speed,
+            ..PlaybackState::default()
+        };
     }
 
     pub fn toggle_pause(&mut self) {

@@ -61,10 +61,11 @@
   ```
 
 #### Option A: Prebuilt Release Archive — Recommended
-Download `lumina-v1.2.0-linux-x86_64.tar.gz` from the [Releases page](https://github.com/Xronni/lumina/releases/latest), extract, and run:
+Download `lumina-v1.2.1-linux-x86_64.tar.gz` and `SHA256SUMS` from the [Releases page](https://github.com/Xronni/lumina/releases/latest), verify the archive, then install:
 ```bash
-tar -xzf lumina-v1.2.0-linux-x86_64.tar.gz
-cd lumina-v1.2.0-linux-x86_64
+sha256sum -c SHA256SUMS
+tar -xzf lumina-v1.2.1-linux-x86_64.tar.gz
+cd lumina-v1.2.1-linux-x86_64
 ./install.sh
 ```
 
@@ -139,10 +140,11 @@ sudo pacman -S mpv ffmpeg yt-dlp
 ```
 
 #### Вариант А: Готовый релизный архив
-Скачай `lumina-v1.2.0-linux-x86_64.tar.gz` со страницы [Releases](https://github.com/Xronni/lumina/releases/latest), распакуй и установи:
+Скачай `lumina-v1.2.1-linux-x86_64.tar.gz` и `SHA256SUMS` со страницы [Releases](https://github.com/Xronni/lumina/releases/latest), проверь контрольную сумму и установи плеер:
 ```bash
-tar -xzf lumina-v1.2.0-linux-x86_64.tar.gz
-cd lumina-v1.2.0-linux-x86_64
+sha256sum -c SHA256SUMS
+tar -xzf lumina-v1.2.1-linux-x86_64.tar.gz
+cd lumina-v1.2.1-linux-x86_64
 ./install.sh
 ```
 

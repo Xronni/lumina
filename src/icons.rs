@@ -15,6 +15,7 @@ pub enum SvgIcon {
     Pin,
     Settings,
     Queue,
+    Minimize,
     Plus,
     Clipboard,
     Stats,
@@ -73,6 +74,10 @@ impl SvgIcon {
             Self::Settings => ImageSource::Bytes {
                 uri: "bytes://settings.svg".into(),
                 bytes: SETTINGS_SVG.as_bytes().into(),
+            },
+            Self::Minimize => ImageSource::Bytes {
+                uri: "bytes://minimize.svg".into(),
+                bytes: MINIMIZE_SVG.as_bytes().into(),
             },
             Self::Queue => ImageSource::Bytes {
                 uri: "bytes://queue.svg".into(),
@@ -159,7 +164,16 @@ const PIN_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" hei
 
 const SETTINGS_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>"##;
 
-const QUEUE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1" fill="#FFFFFF"/><circle cx="4" cy="12" r="1" fill="#FFFFFF"/><circle cx="4" cy="18" r="1" fill="#FFFFFF"/></svg>"##;
+const MINIMIZE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#FFFFFF">
+  <rect x="4" y="9" width="8" height="2"/>
+</svg>"##;
+
+const QUEUE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="#FFFFFF">
+  <path d="M5 3h10v2H5z M5 7h10v2H5z M5 11h10v2H5z"/>
+  <circle cx="2" cy="4" r="1.25"/>
+  <circle cx="2" cy="8" r="1.25"/>
+  <circle cx="2" cy="12" r="1.25"/>
+</svg>"##;
 
 const PLUS_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>"##;
 

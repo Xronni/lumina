@@ -213,7 +213,10 @@ pub fn svg_icon_button(
             TEXT_PRIMARY
         };
         let tint = with_alpha(tint_base, (255.0 * alpha) as u8);
-        let scale = if pressed {
+        // Keep thin horizontal strokes aligned to the pixel grid during hover.
+        let scale = if matches!(icon, SvgIcon::Minimize | SvgIcon::Queue) {
+            1.0
+        } else if pressed {
             0.92
         } else {
             1.0 + hover_t * 0.05

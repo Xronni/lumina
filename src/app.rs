@@ -326,6 +326,16 @@ impl LuminaApp {
         }
     }
 
+    fn close_video(&mut self) {
+        self.save_current_progress();
+        self.pending_resolve = None;
+        self.current_url = None;
+        self.player.stop();
+        self.show_home = true;
+        self.drawer_open = false;
+        self.set_popup(ActivePopup::None);
+    }
+
     fn save_current_progress(&mut self) {
         if let Some(url) = self.current_url.clone()
             && !self.player.state.is_idle
@@ -602,11 +612,7 @@ impl LuminaApp {
                         });
                     }
                 }
-                MprisCommand::Stop => {
-                    self.save_current_progress();
-                    self.player.stop();
-                    self.show_home = true;
-                }
+                MprisCommand::Stop => self.close_video(),
                 MprisCommand::Next => {
                     if let Some(next) = self.queue.pop_front() {
                         self.play_url(next.url, None);
@@ -1219,20 +1225,21 @@ impl LuminaApp {
                         .inner_margin(Margin::symmetric(8, 5))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                let home_tip = self.t("Home / Paste URL", "Главная / Вставить ссылку");
+                                let minimize = self.t("Minimize video", "Свернуть видео");
                                 if svg_icon_button(
-                                    ui,
-                                    SvgIcon::Sidebar,
-                                    30.0,
-                                    16.0,
-                                    false,
-                                    t,
-                                    home_tip,
+                                    ui, SvgIcon::Minimize, 30.0, 16.0, false, t, minimize,
                                 )
                                 .clicked()
                                 {
                                     self.show_home = true;
                                     self.set_popup(ActivePopup::None);
+                                }
+
+                                let close = self.t("Close video", "Закрыть видео");
+                                if svg_icon_button(ui, SvgIcon::Close, 30.0, 16.0, false, t, close)
+                                    .clicked()
+                                {
+                                    self.close_video();
                                 }
 
                                 if let Some(ref url) = self.current_url {
@@ -1257,21 +1264,19 @@ impl LuminaApp {
                                         self.current_url.as_deref().unwrap_or("")
                                     },
                                 );
-                                let max_chars =
-                                    ((screen.width() - 420.0) / 8.5).clamp(18.0, 68.0) as usize;
-                                let title: String = if raw_title.chars().count() > max_chars {
-                                    format!(
-                                        "{}…",
-                                        raw_title.chars().take(max_chars).collect::<String>()
-                                    )
-                                } else {
-                                    raw_title
-                                };
-                                ui.label(
-                                    RichText::new(title)
-                                        .size(13.0)
-                                        .color(with_alpha(TEXT_PRIMARY, (245.0 * t) as u8)),
-                                );
+                                // Leave room for the four controls on the right.
+                                let title_width = (screen.right() - pad - 190.0 - ui.cursor().left())
+                                    .clamp(0.0, 460.0);
+                                ui.allocate_ui(Vec2::new(title_width, 30.0), |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(raw_title)
+                                                .size(13.0)
+                                                .color(with_alpha(TEXT_PRIMARY, (245.0 * t) as u8)),
+                                        )
+                                        .truncate(),
+                                    );
+                                });
                             });
                         });
 
@@ -2197,7 +2202,8 @@ impl eframe::App for LuminaApp {
             self.show_toast(skip_msg);
         }
 
-        if self.player.state.eof_reached
+        if self.current_url.is_some()
+            && self.player.state.eof_reached
             && !self.queue.is_empty()
             && let Some(next) = self.queue.pop_front()
         {
@@ -2568,27 +2574,25 @@ fn paint_vertical_scrim(
     height: f32,
     alpha: f32,
 ) {
-    let steps = 12;
-    let step_h = height / steps as f32;
-    for i in 0..steps {
-        let t = 1.0 - (i as f32 / steps as f32);
-        let a = (t * t * 165.0 * alpha) as u8;
-        if a == 0 {
-            continue;
-        }
-        let y0 = if from_top {
-            rect.min.y + i as f32 * step_h
+    // Shared vertices interpolate opacity between samples of the quadratic falloff.
+    let mut mesh = egui::Mesh::default();
+    const STEPS: u32 = 16;
+    for i in 0..=STEPS {
+        let t = i as f32 / STEPS as f32;
+        let y = if from_top {
+            rect.top() + height * t
         } else {
-            rect.max.y - (i + 1) as f32 * step_h
+            rect.bottom() - height * t
         };
-        let band = Rect::from_min_max(
-            Pos2::new(rect.min.x, y0),
-            Pos2::new(rect.max.x, y0 + step_h + 0.5),
-        );
-        painter.rect_filled(
-            band,
-            CornerRadius::ZERO,
-            Color32::from_rgba_unmultiplied(4, 6, 10, a),
-        );
+        let opacity = (165.0 * alpha * (1.0 - t).powi(2)).round() as u8;
+        let color = Color32::from_rgba_unmultiplied(4, 6, 10, opacity);
+        mesh.colored_vertex(Pos2::new(rect.left(), y), color);
+        mesh.colored_vertex(Pos2::new(rect.right(), y), color);
+        if i > 0 {
+            let n = 2 * i;
+            mesh.add_triangle(n - 2, n - 1, n);
+            mesh.add_triangle(n, n - 1, n + 1);
+        }
     }
+    painter.add(egui::Shape::mesh(mesh));
 }
