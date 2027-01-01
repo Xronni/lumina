@@ -16,6 +16,8 @@
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat" alt="License: MIT">
 </p>
 
+![Lumina home screen with Continue Watching and the video queue](assets/screenshots/home-en.webp)
+
 ---
 
 ## 1.3.0 — общая библиотека / unified library
@@ -132,6 +134,8 @@ cd lumina
 ---
 
 ## 🇷🇺 Русская версия
+
+![Главный экран Lumina с продолжением просмотра и очередью видео](assets/screenshots/home-ru.webp)
 
 ### ✨ Основные возможности
 * ⚡ **Режим экономии VRAM (~194 MiB):** прямой zero-copy рендер через `libmpv` OpenGL Render API с включённым по умолчанию режимом Low VRAM (кэш 30 МБ, лёгкий скейлинг; в настройках можно переключить на GPU `hwdec` для 4K60).
