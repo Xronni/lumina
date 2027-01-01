@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Lumina",
+  "version": "1.3.0",
+  "description": "Play a video in Lumina, add it to the queue or save it for later.",
+  "icons": {
+    "256": "icon.png"
+  },
+  "action": {
+    "default_title": "Lumina",
+    "default_icon": "icon.png"
+  },
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "scripting",
+    "nativeMessaging"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "lumina@xronni.github.io",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  }
+}

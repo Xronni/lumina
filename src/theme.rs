@@ -4,24 +4,23 @@ use egui::{
 };
 
 use crate::icons::SvgIcon;
-use crate::player::Chapter;
+use crate::player::PlaybackState;
 use crate::ytdlp::format_time;
 
 // Antigravity-inspired deep obsidian & dark-blue palette
-pub const BG_VOID: Color32 = Color32::from_rgb(5, 6, 9);          // #050609 pitch-black canvas
-pub const BG_SIDEBAR: Color32 = Color32::from_rgb(11, 13, 18);    // #0B0D12 quiet left rail
-pub const SURFACE_CARD: Color32 = Color32::from_rgb(15, 18, 26);  // #0F121A elevated composer / card
+pub const BG_VOID: Color32 = Color32::from_rgb(9, 11, 16);
+pub const SURFACE_CARD: Color32 = Color32::from_rgb(15, 18, 26); // #0F121A elevated composer / card
 pub const GLASS_BG: Color32 = Color32::from_rgba_premultiplied(10, 13, 20, 224);
-pub const GLASS_BORDER: Color32 = Color32::from_rgba_premultiplied(148, 197, 255, 24);
+pub const GLASS_BORDER: Color32 = Color32::from_rgb(49, 58, 72);
 
 // Dark-blue luminous accents
-pub const ACCENT: Color32 = Color32::from_rgb(56, 189, 248);      // #38BDF8 ice sky-blue
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(125, 211, 252);// #7DD3FC soft frost blue
+pub const ACCENT: Color32 = Color32::from_rgb(56, 189, 248); // #38BDF8 ice sky-blue
+pub const ACCENT_SOFT: Color32 = Color32::from_rgb(125, 211, 252); // #7DD3FC soft frost blue
 
 pub const SPONSOR_AMBER: Color32 = Color32::from_rgb(251, 191, 36);
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(236, 242, 252);
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(142, 155, 178);
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(86, 98, 118);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(148, 160, 179);
 pub const DANGER: Color32 = Color32::from_rgb(248, 113, 113);
 pub const SUCCESS: Color32 = Color32::from_rgb(52, 211, 153);
 
@@ -106,6 +105,31 @@ pub fn configure_fonts_and_style(ctx: &egui::Context) {
         }
     }
 
+    for (name, data) in [
+        (
+            "body",
+            &include_bytes!("../assets/fonts/NotoSans-Regular.ttf")[..],
+        ),
+        (
+            "medium",
+            &include_bytes!("../assets/fonts/NotoSans-Medium.ttf")[..],
+        ),
+        (
+            "semibold",
+            &include_bytes!("../assets/fonts/NotoSans-SemiBold.ttf")[..],
+        ),
+        (
+            "bold",
+            &include_bytes!("../assets/fonts/NotoSans-Bold.ttf")[..],
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(name.into(), FontData::from_static(data).into());
+        let mut family = fonts.families[&FontFamily::Proportional].clone();
+        family.insert(0, name.into());
+        fonts.families.insert(FontFamily::Name(name.into()), family);
+    }
     ctx.set_fonts(fonts);
 
     let mut style = (*ctx.style()).clone();
@@ -116,22 +140,22 @@ pub fn configure_fonts_and_style(ctx: &egui::Context) {
     style.interaction.selectable_labels = false;
 
     let mut v = egui::Visuals::dark();
-    v.window_fill = Color32::from_rgba_premultiplied(11, 14, 21, 245);
+    v.window_fill = Color32::from_rgb(22, 29, 40);
     v.panel_fill = BG_VOID;
     v.window_corner_radius = CornerRadius::same(16);
     v.window_stroke = Stroke::new(1.0_f32, GLASS_BORDER);
     v.widgets.noninteractive.bg_fill = SURFACE_CARD;
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
-    v.widgets.inactive.bg_fill = Color32::from_rgba_premultiplied(148, 197, 255, 8);
+    v.widgets.inactive.bg_fill = Color32::from_rgba_unmultiplied(148, 197, 255, 8);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
     v.widgets.inactive.corner_radius = CornerRadius::same(10);
-    v.widgets.hovered.bg_fill = Color32::from_rgba_premultiplied(56, 189, 248, 22);
+    v.widgets.hovered.bg_fill = Color32::from_rgba_unmultiplied(56, 189, 248, 22);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
     v.widgets.hovered.corner_radius = CornerRadius::same(10);
-    v.widgets.active.bg_fill = Color32::from_rgba_premultiplied(56, 189, 248, 52);
+    v.widgets.active.bg_fill = Color32::from_rgba_unmultiplied(56, 189, 248, 52);
     v.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
     v.widgets.active.corner_radius = CornerRadius::same(10);
-    v.selection.bg_fill = Color32::from_rgba_premultiplied(56, 189, 248, 70);
+    v.selection.bg_fill = Color32::from_rgba_unmultiplied(56, 189, 248, 70);
     v.selection.stroke = Stroke::new(1.0_f32, ACCENT);
     style.visuals = v;
 
@@ -233,7 +257,7 @@ pub fn svg_icon_button(
 
 /// Sleek animated iOS/Antigravity toggle switch row (high contrast, smooth cubic slide).
 pub fn toggle_switch_row(ui: &mut Ui, label: &str, value: &mut bool, alpha: f32) -> bool {
-    let desired = Vec2::new(ui.available_width(), 30.0);
+    let desired = Vec2::new(ui.available_width(), 38.0);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
     let mut changed = false;
     if resp.clicked() {
@@ -241,8 +265,15 @@ pub fn toggle_switch_row(ui: &mut Ui, label: &str, value: &mut bool, alpha: f32)
         changed = true;
     }
 
-    let on_t = ease_out_cubic(ui.ctx().animate_bool_with_time(resp.id.with("on"), *value, 0.16));
-    let hov_t = ease_out_cubic(ui.ctx().animate_bool_with_time(resp.id.with("hv"), resp.hovered(), 0.14));
+    let on_t = ease_out_cubic(
+        ui.ctx()
+            .animate_bool_with_time(resp.id.with("on"), *value, 0.16),
+    );
+    let hov_t = ease_out_cubic(ui.ctx().animate_bool_with_time(
+        resp.id.with("hv"),
+        resp.hovered(),
+        0.14,
+    ));
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
@@ -256,10 +287,10 @@ pub fn toggle_switch_row(ui: &mut Ui, label: &str, value: &mut bool, alpha: f32)
 
         // Label aligned cleanly on left
         painter.text(
-            Pos2::new(rect.min.x + 6.0, rect.center().y),
+            Pos2::new(rect.min.x + 5.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            FontId::proportional(12.5),
+            FontId::new(13.5, FontFamily::Name("medium".into())),
             with_alpha(TEXT_PRIMARY, (255.0 * alpha) as u8),
         );
 
@@ -267,7 +298,7 @@ pub fn toggle_switch_row(ui: &mut Ui, label: &str, value: &mut bool, alpha: f32)
         let pill_w = 34.0;
         let pill_h = 18.0;
         let pill_rect = Rect::from_center_size(
-            Pos2::new(rect.max.x - pill_w * 0.5 - 6.0, rect.center().y),
+            Pos2::new(rect.max.x - pill_w * 0.5 - 5.0, rect.center().y),
             Vec2::new(pill_w, pill_h),
         );
         let track_col = lerp_color(
@@ -307,12 +338,12 @@ pub fn toggle_switch_row(ui: &mut Ui, label: &str, value: &mut bool, alpha: f32)
 /// Cinematic animated seekbar with sky-blue progress fill, buffered cache, SponsorBlock segments & hover timestamp pill.
 pub fn cinematic_seekbar(
     ui: &mut Ui,
-    time_pos: f64,
-    duration: f64,
-    cache_end: f64,
-    chapters: &[Chapter],
+    state: &PlaybackState,
+    preview: &mut crate::media::Preview,
     alpha: f32,
 ) -> Option<f64> {
+    let (time_pos, duration, cache_end) = (state.time_pos, state.duration, state.cache_end);
+    let (chapters, sponsors) = (&state.chapters, &state.sponsors);
     let desired = Vec2::new(ui.available_width(), 22.0);
     let (rect, resp) = ui.allocate_exact_size(desired, Sense::click_and_drag());
 
@@ -358,7 +389,11 @@ pub fn cinematic_seekbar(
                 track.min,
                 Pos2::new(track.min.x + track.width() * cache_frac, track.max.y),
             );
-            painter.rect_filled(cache_rect, rad, with_alpha(ACCENT_SOFT, (52.0 * alpha) as u8));
+            painter.rect_filled(
+                cache_rect,
+                rad,
+                with_alpha(ACCENT_SOFT, (52.0 * alpha) as u8),
+            );
         }
 
         if duration > 0.01 && !chapters.is_empty() {
@@ -401,6 +436,29 @@ pub fn cinematic_seekbar(
             painter.rect_filled(fill, rad, with_alpha(ACCENT, (255.0 * alpha) as u8));
         }
 
+        if duration > 0.01 {
+            for &(a, b) in sponsors {
+                let x = |t: f64| track.left() + track.width() * (t / duration).clamp(0., 1.) as f32;
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(x(a), track.top()),
+                        Pos2::new(x(b), track.bottom()),
+                    ),
+                    0,
+                    SPONSOR_AMBER,
+                );
+            }
+            for ch in chapters.iter().filter(|c| c.time > 0. && c.time < duration) {
+                let x = track.left() + track.width() * (ch.time / duration) as f32;
+                painter.line_segment(
+                    [
+                        Pos2::new(x, track.top() - 1.),
+                        Pos2::new(x, track.bottom() + 1.),
+                    ],
+                    Stroke::new(2_f32, BG_VOID),
+                );
+            }
+        }
         if hover_t > 0.02 {
             let thumb_x = track.min.x + track.width() * active_frac;
             let thumb_r = egui::lerp(0.0..=6.5, hover_t);
@@ -443,6 +501,23 @@ pub fn cinematic_seekbar(
             let pill_rect =
                 Rect::from_min_size(Pos2::new(px, track.min.y - pill_size.y - 10.0), pill_size);
 
+            let overlay = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Tooltip,
+                resp.id.with("preview"),
+            ));
+            let painter = &overlay;
+            if let Some(tex) = preview.at(ui.ctx(), hover_sec) {
+                let size = tex.size_vec2();
+                let size = size * (204. / size.x).min(118. / size.y);
+                let x = (pointer.x - size.x / 2.)
+                    .clamp(track.left(), (track.right() - size.x).max(track.left()));
+                let r = Rect::from_min_size(Pos2::new(x, pill_rect.top() - 6. - size.y), size);
+                painter.rect_filled(r.expand(2.), 9, BG_VOID);
+                painter.add(
+                    egui::epaint::RectShape::filled(r, 7, Color32::WHITE)
+                        .with_texture(tex.id(), Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.))),
+                );
+            }
             painter.rect_filled(
                 pill_rect,
                 CornerRadius::same(8),
@@ -486,7 +561,11 @@ pub fn volume_slider(ui: &mut Ui, volume: f64, muted: bool, alpha: f32) -> Optio
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let display_vol = if muted { 0.0 } else { new_vol.unwrap_or(volume) };
+        let display_vol = if muted {
+            0.0
+        } else {
+            new_vol.unwrap_or(volume)
+        };
         let frac = (display_vol / 150.0).clamp(0.0, 1.0) as f32;
 
         painter.rect_filled(
@@ -497,7 +576,10 @@ pub fn volume_slider(ui: &mut Ui, volume: f64, muted: bool, alpha: f32) -> Optio
 
         let notch_x = track.min.x + track.width() * (100.0 / 150.0);
         painter.line_segment(
-            [Pos2::new(notch_x, track.min.y - 1.5), Pos2::new(notch_x, track.max.y + 1.5)],
+            [
+                Pos2::new(notch_x, track.min.y - 1.5),
+                Pos2::new(notch_x, track.max.y + 1.5),
+            ],
             Stroke::new(1.0_f32, with_alpha(Color32::WHITE, (55.0 * alpha) as u8)),
         );
 

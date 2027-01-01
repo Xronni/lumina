@@ -1,5 +1,7 @@
 mod app;
+mod bridge;
 mod icons;
+mod media;
 mod mpris;
 mod mpv_ffi;
 mod player;
@@ -11,8 +13,15 @@ use eframe::egui;
 
 static APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon-256.png");
 
-fn main() -> eframe::Result<()> {
-    let initial_url = std::env::args().nth(1);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--native") {
+        bridge::native()?;
+        return Ok(());
+    }
+    let Some(inbox) = bridge::start(args)? else {
+        return Ok(());
+    };
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Lumina")
@@ -34,6 +43,7 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Lumina",
         options,
-        Box::new(move |cc| Ok(Box::new(app::LuminaApp::new(cc, initial_url)))),
-    )
+        Box::new(move |cc| Ok(Box::new(app::LuminaApp::new(cc, inbox)))),
+    )?;
+    Ok(())
 }

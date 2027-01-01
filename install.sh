@@ -6,7 +6,7 @@ BIN_SRC=""
 
 if [[ -x "$SCRIPT_DIR/lumina" ]]; then
     BIN_SRC="$SCRIPT_DIR/lumina"
-elif [[ -x "$SCRIPT_DIR/target/release/lumina" ]]; then
+elif [[ ! -f "$SCRIPT_DIR/Cargo.toml" && -x "$SCRIPT_DIR/target/release/lumina" ]]; then
     BIN_SRC="$SCRIPT_DIR/target/release/lumina"
 else
     echo "Building Lumina in release mode..."
@@ -39,7 +39,7 @@ Exec=$HOME/.local/bin/lumina %U
 Icon=$HOME/.local/share/icons/hicolor/256x256/apps/lumina.png
 Terminal=false
 Categories=AudioVideo;Video;Player;
-MimeType=video/mp4;video/x-matroska;video/webm;video/avi;video/quicktime;video/mpeg;
+MimeType=x-scheme-handler/lumina;video/mp4;video/x-matroska;video/webm;video/avi;video/quicktime;video/mpeg;
 StartupNotify=true
 StartupWMClass=lumina
 EOF
@@ -47,5 +47,12 @@ EOF
 chmod +x "$HOME/.local/share/applications/lumina.desktop"
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+
+if [[ "${1:-}" == "--browser" ]]; then
+    python3 "$SCRIPT_DIR/browser/install.py"
+    echo "Chromium: chrome://extensions → Developer mode → Load unpacked → $HOME/.local/share/lumina/browser/chromium"
+    echo "Firefox 140+: download the signed XPI from https://github.com/Xronni/lumina/releases/latest"
+    echo "Open about:addons → Settings → Install Add-on From File. See browser/README.md."
+fi
 
 echo "Lumina installed! Run 'lumina' or launch it from your application menu."

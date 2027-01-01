@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
   pull_request:
@@ -8,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -23,5 +24,32 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Build release
-        run: cargo build --release
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Package Linux player and browser extensions
+        run: ./scripts/package-linux.sh
+
+      - name: Check installation in a clean profile
+        run: |
+          cd target/dist
+          sha256sum -c SHA256SUMS
+          tar -xzf lumina-v*-linux-x86_64.tar.gz
+          cd lumina-v*-linux-x86_64
+          export HOME=$(mktemp -d)
+          export XDG_CONFIG_HOME="$HOME/.config"
+          ./install.sh --browser
+          test -x "$HOME/.local/share/lumina/browser/native-host"
+          for family in chromium firefox; do
+            test -s "$HOME/.local/share/lumina/browser/$family/manifest.json"
+          done
+          ./uninstall.sh
+          test ! -f "$HOME/.local/bin/lumina"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumina-linux-x86_64
+          path: |
+            target/dist/*.tar.gz
+            target/dist/SHA256SUMS
+          if-no-files-found: error

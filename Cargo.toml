@@ -1,6 +1,6 @@
 [package]
 name = "lumina"
-version = "1.2.1"
+version = "1.3.0"
 edition = "2024"
 description = "Minimalist, ultra-lightweight Rust video player powered by libmpv + yt-dlp"
 
@@ -15,6 +15,9 @@ arboard = "3"
 dirs = "6"
 libc = "0.2"
 zbus = "5"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+url = "2"
+rfd = "0.15"
 
 [profile.release]
 opt-level = 3

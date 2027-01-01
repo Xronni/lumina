@@ -46,6 +46,7 @@ pub struct PlaybackState {
     pub audio_tracks: Vec<MediaTrack>,
     pub sub_tracks: Vec<MediaTrack>,
     pub chapters: Vec<Chapter>,
+    pub sponsors: Vec<(f64, f64)>,
     pub last_error: Option<String>,
 }
 
@@ -73,6 +74,7 @@ impl Default for PlaybackState {
             audio_tracks: Vec::new(),
             sub_tracks: Vec::new(),
             chapters: Vec::new(),
+            sponsors: Vec::new(),
             last_error: None,
         }
     }
@@ -97,7 +99,10 @@ fn get_gl_loaders() -> &'static GlProcLoaders {
         if !egl_handle.is_null() {
             let sym = libc::dlsym(egl_handle, c"eglGetProcAddress".as_ptr());
             if !sym.is_null() {
-                egl_get_proc = Some(std::mem::transmute(sym));
+                egl_get_proc = Some(std::mem::transmute::<
+                    *mut c_void,
+                    unsafe extern "C" fn(*const c_char) -> *mut c_void,
+                >(sym));
             }
         }
 
@@ -105,7 +110,10 @@ fn get_gl_loaders() -> &'static GlProcLoaders {
         if !gl_handle.is_null() {
             let sym = libc::dlsym(gl_handle, c"glXGetProcAddressARB".as_ptr());
             if !sym.is_null() {
-                glx_get_proc = Some(std::mem::transmute(sym));
+                glx_get_proc = Some(std::mem::transmute::<
+                    *mut c_void,
+                    unsafe extern "C" fn(*const c_char) -> *mut c_void,
+                >(sym));
             }
         }
 
@@ -116,7 +124,10 @@ fn get_gl_loaders() -> &'static GlProcLoaders {
     })
 }
 
-unsafe extern "C" fn mpv_gl_get_proc_address(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
+unsafe extern "C" fn mpv_gl_get_proc_address(
+    _ctx: *mut c_void,
+    name: *const c_char,
+) -> *mut c_void {
     let loaders = get_gl_loaders();
     if let Some(f) = loaders.glx_get_proc {
         let ptr = unsafe { f(name) };
@@ -205,7 +216,11 @@ impl MpvGlRenderer {
                 },
             ];
 
-            let err = mpv_render_context_create(&mut self.render_ctx, self.mpv_handle, params.as_mut_ptr());
+            let err = mpv_render_context_create(
+                &mut self.render_ctx,
+                self.mpv_handle,
+                params.as_mut_ptr(),
+            );
             if err < 0 {
                 let msg = CStr::from_ptr(mpv_error_string(err)).to_string_lossy();
                 return Err(format!("mpv_render_context_create failed: {msg}"));
@@ -216,7 +231,11 @@ impl MpvGlRenderer {
                 egui_ctx: egui_ctx.clone(),
             });
             let cb_ptr = &*cb_box as *const UpdateCallbackData as *mut c_void;
-            mpv_render_context_set_update_callback(self.render_ctx, Some(on_mpv_render_update), cb_ptr);
+            mpv_render_context_set_update_callback(
+                self.render_ctx,
+                Some(on_mpv_render_update),
+                cb_ptr,
+            );
             self.callback_data = Some(cb_box);
             self.initialized = true;
         }
@@ -252,10 +271,26 @@ impl MpvGlRenderer {
                 glow::UNSIGNED_BYTE,
                 glow::PixelUnpackData::Slice(None),
             );
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MIN_FILTER,
+                glow::LINEAR as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_MAG_FILTER,
+                glow::LINEAR as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_WRAP_S,
+                glow::CLAMP_TO_EDGE as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_WRAP_T,
+                glow::CLAMP_TO_EDGE as i32,
+            );
             gl.bind_texture(glow::TEXTURE_2D, None);
 
             let fbo = gl.create_framebuffer().expect("create GL framebuffer");
@@ -308,6 +343,12 @@ impl MpvGlRenderer {
                 None => return,
             };
 
+            // egui uses premultiplied blending and a widget clip rect. The
+            // libmpv OpenGL API requires both disabled, including for the
+            // intermediate, differently sized FBOs used by multi-pass scaling.
+            let blend_was_enabled = gl.is_enabled(glow::BLEND);
+            gl.disable(glow::BLEND);
+            gl.disable(glow::SCISSOR_TEST);
             let update_flags = mpv_render_context_update(self.render_ctx);
             let should_render = resized
                 || self.needs_render.swap(false, Ordering::AcqRel)
@@ -341,16 +382,13 @@ impl MpvGlRenderer {
             }
 
             // Blit our mpv FBO into egui's target framebuffer
-            let target_draw_fbo = std::num::NonZeroU32::new(prev_draw_fbo as u32)
-                .map(glow::NativeFramebuffer);
-            let target_read_fbo = std::num::NonZeroU32::new(prev_read_fbo as u32)
-                .map(glow::NativeFramebuffer);
+            let target_draw_fbo =
+                std::num::NonZeroU32::new(prev_draw_fbo as u32).map(glow::NativeFramebuffer);
+            let target_read_fbo =
+                std::num::NonZeroU32::new(prev_read_fbo as u32).map(glow::NativeFramebuffer);
 
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, self.fbo);
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, target_draw_fbo);
-            if scissor_was_enabled {
-                gl.disable(glow::SCISSOR_TEST);
-            }
             gl.blit_framebuffer(
                 0,
                 0,
@@ -367,6 +405,9 @@ impl MpvGlRenderer {
             // Restore GL state cleanly for egui
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, target_read_fbo);
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, target_draw_fbo);
+            if blend_was_enabled {
+                gl.enable(glow::BLEND);
+            }
             if scissor_was_enabled {
                 gl.enable(glow::SCISSOR_TEST);
             }
@@ -400,15 +441,13 @@ pub struct MpvPlayer {
     pub state: PlaybackState,
     ytdl_path: Option<String>,
     destroyed: bool,
-    last_skipped_chapter: Option<String>,
+    load_error: Option<c_int>,
+    last_skipped_chapter: Option<f64>,
 }
 
 impl MpvPlayer {
     pub fn new(
         ytdl_path: Option<String>,
-        quality: QualityPreset,
-        cookies: BrowserCookieSource,
-        sponsorblock: bool,
         hwdec: bool,
         low_vram: bool,
         initial_volume: f64,
@@ -470,7 +509,10 @@ impl MpvPlayer {
             // Audio
             set_opt("audio-client-name", "Lumina");
             set_opt("volume-max", "150");
-            set_opt("volume", &format!("{:.0}", initial_volume.clamp(0.0, 150.0)));
+            set_opt(
+                "volume",
+                &format!("{:.0}", initial_volume.clamp(0.0, 150.0)),
+            );
             set_opt("audio-pitch-correction", "yes");
 
             // Subtitles (clean typography & auto-discovery)
@@ -489,16 +531,11 @@ impl MpvPlayer {
             if let Some(ref path) = ytdl_path {
                 set_opt("script-opts", &format!("ytdl_hook-ytdl_path={path}"));
             }
-            set_opt("ytdl-format", quality.ytdl_format());
-
-            let raw_opts = build_ytdl_raw_options(cookies, sponsorblock);
-            if !raw_opts.is_empty() {
-                set_opt("ytdl-raw-options", &raw_opts);
-            }
-
             let err = mpv_initialize(handle);
             if err < 0 {
-                let msg = CStr::from_ptr(mpv_error_string(err)).to_string_lossy().into_owned();
+                let msg = CStr::from_ptr(mpv_error_string(err))
+                    .to_string_lossy()
+                    .into_owned();
                 mpv_terminate_destroy(handle);
                 return Err(format!("mpv_initialize failed: {msg}"));
             }
@@ -513,6 +550,7 @@ impl MpvPlayer {
                 },
                 ytdl_path,
                 destroyed: false,
+                load_error: None,
                 last_skipped_chapter: None,
             })
         }
@@ -524,15 +562,28 @@ impl MpvPlayer {
 
     pub fn apply_ytdl_options(
         &self,
+        url: &str,
         quality: QualityPreset,
         cookies: BrowserCookieSource,
-        sponsorblock: bool,
+        retry_at: Option<f64>,
     ) {
-        self.set_property_string("ytdl-format", quality.ytdl_format());
-        let raw_opts = build_ytdl_raw_options(cookies, sponsorblock);
-        self.set_property_string("ytdl-raw-options", &raw_opts);
+        let (format, options) = playback_options(
+            url,
+            quality,
+            cookies,
+            retry_at,
+            crate::ytdlp::node_runtime(),
+        );
+        self.set_property_string("ytdl-format", &format);
+        self.set_property_string("ytdl-raw-options", &options);
     }
 
+    pub fn retryable_load_error(&self) -> bool {
+        matches!(
+            self.load_error,
+            Some(MPV_ERROR_LOADING_FAILED | MPV_ERROR_UNKNOWN_FORMAT | MPV_ERROR_NOTHING_TO_PLAY)
+        )
+    }
     pub fn apply_performance_mode(&self, hwdec: bool, low_vram: bool) {
         let use_hwdec = hwdec && !low_vram;
         self.set_property_string("hwdec", if use_hwdec { "auto-safe" } else { "no" });
@@ -567,10 +618,17 @@ impl MpvPlayer {
         referrer: Option<&str>,
         user_agent: Option<&str>,
     ) {
-        self.state.is_loading = true;
-        self.state.is_idle = false;
+        self.state = PlaybackState {
+            volume: self.state.volume,
+            muted: self.state.muted,
+            speed: self.state.speed,
+            is_loading: true,
+            is_idle: false,
+            ..Default::default()
+        };
         self.state.eof_reached = false;
         self.state.last_error = None;
+        self.load_error = None;
         self.last_skipped_chapter = None;
 
         if let Some(title) = force_title {
@@ -591,7 +649,7 @@ impl MpvPlayer {
         }
 
         if let Some(sec) = start_seconds
-            && sec > 2.0
+            && sec > 0.0
         {
             self.set_property_string("start", &format!("{sec:.1}"));
         } else {
@@ -625,7 +683,7 @@ impl MpvPlayer {
     pub fn seek_absolute(&self, seconds: f64) {
         let clamped = seconds.max(0.0);
         let s = format!("{clamped:.2}");
-        self.command_async(&["seek", &s, "absolute"]);
+        self.command_async(&["seek", &s, "absolute+exact"]);
     }
 
     pub fn seek_relative(&self, delta: f64) {
@@ -671,8 +729,8 @@ impl MpvPlayer {
     }
 
     /// Poll mpv events and refresh lightweight playback properties.
-    /// Returns an optional SponsorBlock skip notification string if a sponsor segment was skipped.
-    pub fn poll(&mut self, auto_skip_sponsor: bool) -> Option<String> {
+    /// Returns the playback position immediately before an automatic skip.
+    pub fn poll(&mut self, auto_skip_sponsor: bool) -> Option<f64> {
         let mut sponsor_skipped = None;
 
         unsafe {
@@ -688,6 +746,7 @@ impl MpvPlayer {
                         self.state.is_loading = true;
                         self.state.is_idle = false;
                         self.state.last_error = None;
+                        self.load_error = None;
                     }
                     MPV_EVENT_FILE_LOADED => {
                         self.state.is_loading = false;
@@ -707,25 +766,23 @@ impl MpvPlayer {
                                 let err_str = CStr::from_ptr(mpv_error_string(end.error))
                                     .to_string_lossy()
                                     .into_owned();
-                                self.state.last_error = Some(format!(
-                                    "Не удалось воспроизвести поток ({err_str}). Проверьте ссылку или включите cookies в настройках."
-                                ));
+                                self.load_error = Some(end.error);
+                                self.state.last_error = Some(err_str);
                                 self.state.is_idle = true;
                             } else if end.reason == MPV_END_FILE_REASON_EOF {
                                 self.state.eof_reached = true;
                             }
                         }
                     }
-                    MPV_EVENT_IDLE => {
+                    MPV_EVENT_IDLE if !self.state.is_loading => {
                         self.state.is_idle = true;
-                        self.state.is_loading = false;
                     }
                     _ => {}
                 }
             }
         }
 
-        if !self.state.is_idle {
+        if !self.state.is_idle && !self.state.is_loading {
             if let Some(pos) = self.get_property_double("time-pos") {
                 self.state.time_pos = pos.max(0.0);
             }
@@ -753,26 +810,35 @@ impl MpvPlayer {
                 self.refresh_media_info();
             }
 
-            // Auto-skip SponsorBlock chapters when enabled
-            if auto_skip_sponsor && !self.state.chapters.is_empty() && !self.state.is_paused {
+            if auto_skip_sponsor && !self.state.is_paused {
                 let pos = self.state.time_pos;
-                for i in 0..self.state.chapters.len() {
-                    let ch = &self.state.chapters[i];
-                    let end = self
-                        .state
-                        .chapters
-                        .get(i + 1)
-                        .map(|n| n.time)
-                        .unwrap_or(self.state.duration);
-                    if ch.is_sponsor && pos >= ch.time && pos < end - 0.6 {
-                        let key = format!("{}:{:.1}", ch.title, ch.time);
-                        if self.last_skipped_chapter.as_deref() != Some(&key) {
-                            self.last_skipped_chapter = Some(key);
-                            self.seek_absolute(end);
-                            sponsor_skipped = Some(format!("Пропущена интеграция ({})", ch.title));
-                        }
-                        break;
-                    }
+                let marked = self
+                    .state
+                    .chapters
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.is_sponsor)
+                    .map(|(i, c)| {
+                        (
+                            c.time,
+                            self.state
+                                .chapters
+                                .get(i + 1)
+                                .map_or(self.state.duration, |n| n.time),
+                        )
+                    });
+                if let Some((start, end)) = self
+                    .state
+                    .sponsors
+                    .iter()
+                    .copied()
+                    .chain(marked)
+                    .find(|&(a, b)| pos >= a && pos < b - 0.25)
+                    && self.last_skipped_chapter != Some(start)
+                {
+                    self.last_skipped_chapter = Some(start);
+                    self.seek_absolute(end);
+                    sponsor_skipped = Some(pos);
                 }
             }
         }
@@ -854,8 +920,7 @@ impl MpvPlayer {
                     .unwrap_or(0.0);
                 let lower = title.to_lowercase();
                 let is_sponsor = lower.contains("[sponsorblock]")
-                    || lower.contains("sponsor")
-                    || lower.contains("selfpromo");
+                    || matches!(lower.trim(), "sponsor" | "selfpromo" | "sponsored segment");
                 self.state.chapters.push(Chapter {
                     title,
                     time,
@@ -879,10 +944,7 @@ impl MpvPlayer {
     }
 
     fn command_async(&self, args: &[&str]) {
-        let cstrings: Vec<CString> = args
-            .iter()
-            .filter_map(|s| CString::new(*s).ok())
-            .collect();
+        let cstrings: Vec<CString> = args.iter().filter_map(|s| CString::new(*s).ok()).collect();
         let mut ptrs: Vec<*const c_char> = cstrings.iter().map(|s| s.as_ptr()).collect();
         ptrs.push(std::ptr::null());
         unsafe {
@@ -987,17 +1049,107 @@ impl Drop for MpvPlayer {
     }
 }
 
-fn build_ytdl_raw_options(cookies: BrowserCookieSource, sponsorblock: bool) -> String {
+// None = initial open; Some(seconds) = the single retry at the original position.
+fn playback_options(
+    url: &str,
+    quality: QualityPreset,
+    cookies: BrowserCookieSource,
+    retry_at: Option<f64>,
+    runtime: Option<&str>,
+) -> (String, String) {
+    let youtube = crate::ytdlp::youtube(url);
     let mut parts = vec![
         "write-subs=".to_string(),
         "write-auto-subs=".to_string(),
-        "sub-langs=en.*,ru.*".to_string(),
+        "sub-langs=en.*|ru.*".to_string(),
     ];
-    if let Some(browser) = cookies.cli_name() {
+    if youtube && let Some(node) = runtime {
+        parts.push(format!("js-runtimes={node}"));
+    }
+    // A locked/missing browser profile can itself be the reason the first
+    // extraction failed. Do not persist the anonymous fallback in settings.
+    if !(youtube && retry_at.is_some())
+        && let Some(browser) = cookies.cli_name()
+    {
         parts.push(format!("cookies-from-browser={browser}"));
     }
-    if sponsorblock {
-        parts.push("sponsorblock-mark=sponsor,selfpromo".to_string());
+    let normal = quality.ytdl_format();
+    let format = match retry_at {
+        None => normal.to_owned(),
+        Some(pos) if youtube => {
+            // Some direct URLs report 403 only at first read. Prefer HLS for
+            // fresh starts, but not for deep seeks in long VOD playlists.
+            if pos <= 0. && cookies == BrowserCookieSource::None {
+                let hls = normal
+                    .split('/')
+                    .next()
+                    .unwrap_or(normal)
+                    .replace("bestvideo", "bestvideo[protocol^=m3u8]")
+                    .replace("bestaudio", "bestaudio[protocol^=m3u8]");
+                format!("{hls}/{normal}")
+            } else {
+                parts
+                    .extend(["check-formats=", "socket-timeout=8", "retries=1"].map(str::to_owned));
+                normal.to_owned()
+            }
+        }
+        Some(_) => {
+            let muxed = normal.split('/').nth(1).unwrap_or("best");
+            format!("{muxed}/{normal}")
+        }
+    };
+    (format, parts.join(","))
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+    const URL: &str = "https://www.youtube.com/watch?v=abcdefg1234";
+    #[test]
+    fn youtube_retry_is_anonymous_and_does_not_change_resume_quality() {
+        let opts = |retry| {
+            playback_options(
+                URL,
+                QualityPreset::Q720,
+                BrowserCookieSource::Firefox,
+                retry,
+                Some("node:/bin/node"),
+            )
+        };
+        let (fmt, raw) = opts(None);
+        assert!(raw.contains("cookies-from-browser=firefox"));
+        assert!(raw.contains("js-runtimes=node:/bin/node"));
+        let (retry, flags) = opts(Some(2169.));
+        assert_eq!(retry, fmt);
+        assert!(flags.contains("check-formats="));
+        assert!(!flags.contains("cookies-from-browser"));
+        assert_eq!(opts(None).1, raw);
     }
-    parts.join(",")
+    #[test]
+    fn youtube_hls_keeps_resolution_and_audio() {
+        let (fmt, _) = playback_options(
+            "https://youtu.be/abcdefg1234",
+            QualityPreset::Q480,
+            BrowserCookieSource::None,
+            Some(0.),
+            None,
+        );
+        assert!(
+            fmt.starts_with("bestvideo[protocol^=m3u8][height<=480]+bestaudio[protocol^=m3u8]/")
+        );
+        assert!(fmt.ends_with(QualityPreset::Q480.ytdl_format()));
+    }
+    #[test]
+    fn other_services_keep_their_cookie_and_muxed_fallback() {
+        let (fmt, flags) = playback_options(
+            "https://notyoutube.com/v",
+            QualityPreset::Best,
+            BrowserCookieSource::Firefox,
+            Some(0.),
+            Some("node"),
+        );
+        assert!(fmt.starts_with("best/"));
+        assert!(flags.contains("cookies-from-browser=firefox"));
+        assert!(!flags.contains("js-runtimes"));
+    }
 }

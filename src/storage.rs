@@ -1,3 +1,4 @@
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -131,6 +132,9 @@ fn default_true() -> bool {
 #[serde(default)]
 pub struct AppConfig {
     pub language: Language,
+    pub mini_size: Option<[f32; 2]>,
+    pub mini_pos: Option<[f32; 2]>,
+    pub mini_on_minimize: bool,
     pub quality: QualityPreset,
     pub cookies: BrowserCookieSource,
     pub sponsorblock: bool,
@@ -144,7 +148,15 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            language: Language::En,
+            language: ["LC_ALL", "LC_MESSAGES", "LANG"]
+                .iter()
+                .filter_map(|k| std::env::var(k).ok())
+                .find(|v| !v.is_empty())
+                .filter(|v| v.starts_with("ru"))
+                .map_or(Language::En, |_| Language::Ru),
+            mini_size: None,
+            mini_pos: None,
+            mini_on_minimize: false,
             quality: QualityPreset::Q1080,
             cookies: BrowserCookieSource::None,
             sponsorblock: true,
@@ -167,7 +179,25 @@ pub struct HistoryEntry {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaInfo {
+    pub title: String,
+    pub author: String,
+    pub duration: f64,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Bookmark {
+    pub url: String,
+    pub time: f64,
+    pub note: String,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppStorage {
+    pub queue: VecDeque<String>,
+    pub later: Vec<String>,
+    pub bookmarks: Vec<Bookmark>,
+    pub media: HashMap<String, MediaInfo>,
     pub config: AppConfig,
     pub history: Vec<HistoryEntry>,
 }
@@ -193,25 +223,54 @@ impl AppStorage {
         if let Some(path) = Self::storage_path()
             && let Ok(json) = serde_json::to_string_pretty(self)
         {
-            let _ = fs::write(path, json);
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let tmp = path.with_extension("tmp");
+            if let Err(e) = fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .create(true)
+                .mode(0o600)
+                .open(&tmp)
+                .and_then(|mut f| f.write_all(json.as_bytes()))
+                .and_then(|_| fs::rename(tmp, path))
+            {
+                eprintln!("Lumina: {e}");
+            }
         }
     }
 
     pub fn find_resume_pos(&self, url: &str) -> Option<f64> {
-        if !self.config.resume_playback {
-            return None;
-        }
-        self.history.iter().find(|h| h.url == url).and_then(|h| {
-            // Don't resume if near the very end (> 95%) or very beginning (< 5s)
-            if h.last_pos > 5.0 && (h.duration <= 0.0 || h.last_pos < h.duration * 0.95) {
-                Some(h.last_pos)
-            } else {
-                None
-            }
-        })
+        self.history
+            .iter()
+            .find(|h| h.url == url)
+            .and_then(|h| self.resume_for(h))
     }
-
-    pub fn upsert_history(&mut self, url: &str, title: &str, service: &str, pos: f64, duration: f64) {
+    pub fn resume_for(&self, h: &HistoryEntry) -> Option<f64> {
+        (self.config.resume_playback
+            && h.last_pos > 5.0
+            && (h.duration <= 0.0 || h.last_pos < h.duration * 0.95))
+            .then_some(h.last_pos)
+    }
+    pub fn history_info(&self, index: usize) -> MediaInfo {
+        let entry = &self.history[index];
+        let mut info = self.media.get(&entry.url).cloned().unwrap_or_default();
+        if info.title.is_empty() {
+            info.title = entry.title.clone();
+        }
+        if info.duration <= 0. {
+            info.duration = entry.duration;
+        }
+        info
+    }
+    pub fn upsert_history(
+        &mut self,
+        url: &str,
+        title: &str,
+        service: &str,
+        pos: f64,
+        duration: f64,
+    ) {
         if url.trim().is_empty() {
             return;
         }
@@ -248,12 +307,80 @@ impl AppStorage {
             );
         }
 
-        self.history.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        self.history.truncate(24);
+        self.history
+            .sort_by_key(|e| std::cmp::Reverse(e.updated_at));
+        self.history.truncate(1000);
     }
 
+    pub fn info(&self, url: &str) -> MediaInfo {
+        let mut info = self.media.get(url).cloned().unwrap_or_default();
+        if let Some(h) = self.history.iter().find(|h| h.url == url) {
+            if info.title.is_empty() && h.title != url {
+                info.title = h.title.clone();
+            }
+            if info.duration <= 0. {
+                info.duration = h.duration;
+            }
+        }
+        if info.title.is_empty() {
+            info.title = if let Ok(link) = url::Url::parse(url) {
+                link.host_str().unwrap_or("Video").to_owned()
+            } else {
+                std::path::Path::new(url)
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            };
+        }
+        info
+    }
+    pub fn prune(&mut self) {
+        self.media.retain(|url, _| {
+            self.history.iter().any(|e| &e.url == url)
+                || self.queue.contains(url)
+                || self.later.contains(url)
+                || self.bookmarks.iter().any(|b| &b.url == url)
+        });
+    }
     pub fn remove_history(&mut self, url: &str) {
         self.history.retain(|h| h.url != url);
         self.save();
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn upgrade_and_restore() {
+        let mut db:AppStorage=serde_json::from_str(r#"{"config":{"language":"Ru","volume":39.0},"history":[{"url":"old","title":"Old","service":"Web","last_pos":21,"duration":60,"updated_at":1}]}"#).unwrap();
+        assert_eq!(db.config.language, Language::Ru);
+        assert_eq!(db.config.volume, 39.);
+        assert_eq!(db.find_resume_pos("old"), Some(21.));
+        assert!(db.queue.is_empty());
+        db.queue.extend(["one".to_owned(), "two".to_owned()]);
+        db.later.push("three".into());
+        db.bookmarks.push(Bookmark {
+            url: "old".into(),
+            time: 1.75,
+            note: "Тест".into(),
+        });
+        let mut copy: AppStorage =
+            serde_json::from_slice(&serde_json::to_vec(&db).unwrap()).unwrap();
+        assert_eq!(copy.queue.pop_front().unwrap(), "one");
+        assert_eq!(copy.later[0], "three");
+        assert_eq!(copy.bookmarks[0].note, "Тест");
+    }
+    #[test]
+    fn resume_excludes_completed_and_new_videos() {
+        let mut db = AppStorage::default();
+        for t in [0., 1., 95., 100.] {
+            db.upsert_history("a", "title", "Web", t, 100.);
+            assert!(db.find_resume_pos("a").is_none());
+        }
+        db.upsert_history("a", "title", "Web", 40., 100.);
+        assert_eq!(db.find_resume_pos("a"), Some(40.));
+        db.config.resume_playback = false;
+        assert_eq!(db.find_resume_pos("a"), None);
     }
 }

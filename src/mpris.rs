@@ -124,7 +124,9 @@ impl MprisPlayer {
     }
 
     fn seek(&self, offset_us: i64) {
-        let _ = self.tx.send(MprisCommand::Seek(offset_us as f64 / 1_000_000.0));
+        let _ = self
+            .tx
+            .send(MprisCommand::Seek(offset_us as f64 / 1_000_000.0));
     }
 
     fn set_position(&self, _track_id: ObjectPath<'_>, position_us: i64) {
@@ -276,7 +278,7 @@ impl MprisController {
                 if let Ok(iface_ref) = conn.object_server().interface::<_, MprisPlayer>(path) {
                     let emitter = iface_ref.signal_emitter();
                     let p = iface_ref.get();
-                    let _ = zbus::block_on(async {
+                    zbus::block_on(async {
                         let _ = p.playback_status_changed(emitter).await;
                         let _ = p.metadata_changed(emitter).await;
                     });

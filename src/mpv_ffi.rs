@@ -55,6 +55,10 @@ pub struct mpv_event_end_file {
     pub playlist_insert_num_entries: c_int,
 }
 
+pub const MPV_ERROR_LOADING_FAILED: c_int = -13;
+pub const MPV_ERROR_NOTHING_TO_PLAY: c_int = -16;
+pub const MPV_ERROR_UNKNOWN_FORMAT: c_int = -17;
+
 pub const MPV_END_FILE_REASON_EOF: c_int = 0;
 pub const MPV_END_FILE_REASON_STOP: c_int = 2;
 pub const MPV_END_FILE_REASON_QUIT: c_int = 3;

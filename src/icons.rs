@@ -3,6 +3,7 @@ use egui::{Color32, Image, ImageSource, Vec2};
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SvgIcon {
+    Bookmark,
     Logo,
     Play,
     Pause,
@@ -31,6 +32,7 @@ pub enum SvgIcon {
 impl SvgIcon {
     pub fn source(self) -> ImageSource<'static> {
         match self {
+            Self::Bookmark=>ImageSource::Bytes{uri:"bytes://bookmark.svg".into(),bytes:br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="white" stroke-width="2" fill="none"><path d="M5 3H19V21L12 16L5 21Z"/></svg>"#.as_slice().into()},
             Self::Logo => ImageSource::Bytes {
                 uri: "bytes://lumina_logo.svg".into(),
                 bytes: LOGO_SVG.as_bytes().into(),
